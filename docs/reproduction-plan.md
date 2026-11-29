@@ -98,6 +98,24 @@ uv run --frozen --extra train --extra eval scripts/baseline.py lvr --size 3b \
   --batch-size 16 --output results/lvr-3b-grpo-released-8
 ```
 
+### Full-pool 3B GRPO results
+
+Starting from the independent 3B SFT checkpoint, the released-settings recipe completed 1,500 optimizer updates on 6,000 distinct questions sampled from the 38,870-question ViRL pool. Each update used four questions and eight responses per question. The results below use the final checkpoint, greedy decoding and the same prompt, target and document hash for each paired SFT and RL prediction. Scores are percentages. V* subsets also appear in V* overall.
+
+| Metric | Denominator | SFT 4 | RL 4 | SFT 8 | RL 8 | SFT 16 | RL 16 | Fixed / lost at 8 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| V* overall | 191 | 68.59 | 73.30 | 69.11 | 74.35 | 69.63 | 73.82 | 21 / 11 |
+| V* Direct Attributes | 115 | 74.78 | 79.13 | 74.78 | 80.00 | 76.52 | 79.13 | 7 / 1 |
+| V* Relative Position | 76 | 60.53 | 65.79 | 59.21 | 65.79 | 59.21 | 65.79 | 15 / 10 |
+| MMVP questions | 300 | 64.67 | 63.00 | 65.33 | 63.33 | 65.00 | 63.67 | 44 / 50 |
+| MMVP pairs | 150 | 33.33 | 30.67 | 34.67 | 32.00 | 36.00 | 32.00 | 17 / 21 |
+| BLINK IQ-Test | 150 | 30.00 | 32.00 | 31.33 | 32.00 | 29.33 | 32.00 | 15 / 14 |
+| BLINK Jigsaw | 150 | 52.67 | 47.33 | 52.67 | 47.33 | 52.67 | 47.33 | 71 / 79 |
+
+At each budget, SFT answered A on all 150 Jigsaw questions and RL answered B on all 150. Their scores equal the frequencies of those labels. Both models produced an answer on every IQ-Test question. V* subsets run as separate evaluator tasks, so their predictions can differ from the corresponding rows in the overall task.
+
+At eight steps, the paper reports RL scores of 67.0 on V*, 55.3 on MMVP, 32.0 on IQ-Test and 52.7 on Jigsaw. The local V* gain over SFT was 5.24 percentage points and MMVP question accuracy fell by 2.00 points. The local and published base scores also differ. The training format reward rose from 92.28% over updates 1–100 to 99.69% over 1,401–1,500. The accuracy reward on these different training questions went from 35.34% to 29.91%. [Paper, Table 2](https://arxiv.org/html/2509.24251v2#S4.T2)
+
 ## LUT
 
 1. Freeze a seeded 60,000-example Visual-CoT sample with stable IDs and source subsets. Project it to image, question and answer. Record the source revision and sample digest so the vanilla SFT control and LUT teacher see the same examples. Treat the sample as a reproduction choice until the authors' exact IDs can be verified.
