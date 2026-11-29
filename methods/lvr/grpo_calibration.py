@@ -131,6 +131,11 @@ def main():
     parser.add_argument(
         "--recipe", choices=("calibration", "released"), default="calibration"
     )
+    parser.add_argument(
+        "--independent-reference",
+        action="store_true",
+        help="Recompute continuous replay inputs with the frozen reference",
+    )
     parser.add_argument("--steps", type=int)
     parser.add_argument("--learning-rate", type=float)
     parser.add_argument(
@@ -146,6 +151,8 @@ def main():
     )
     args = parser.parse_args()
     released = args.recipe == "released"
+    if args.independent_reference and not released:
+        parser.error("--independent-reference requires --recipe released")
     if args.steps is None:
         args.steps = 1500 if released else 6
     if args.save_every is None and released:
@@ -177,6 +184,8 @@ def main():
             top_k=grpo_release.TOP_K,
             microbatch=grpo_release.MICROBATCH,
         )
+    if args.independent_reference:
+        recipe["independent_reference"] = True
     if released or args.learning_rate != 1e-5:
         recipe["learning_rate"] = args.learning_rate
     os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
@@ -225,6 +234,7 @@ def main():
             args.images,
             reference,
             released=released,
+            independent_reference=args.independent_reference,
         )
         if scheduler is not None:
             scheduler.step()

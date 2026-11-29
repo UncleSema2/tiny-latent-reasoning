@@ -161,6 +161,42 @@ def checkpoint_long_replay(decoder, length):
             layer.training = mode
 
 
+@torch.no_grad()
+def reference_trajectory(model, prompt, trajectory):
+    """Teacher-force the sampled IDs and reconstruct latent inputs with the reference."""
+    slots = [
+        i for i, action in enumerate(trajectory) if action.latent_input is not None
+    ]
+    if not slots:
+        return trajectory
+    ids = torch.tensor([action.token for action in trajectory], device=model.device)
+    inputs = torch.cat(
+        [embed_prompt(model, prompt), model.get_input_embeddings()(ids)[None]], dim=1
+    )
+    prefix = prompt[1]
+    tail = (prefix.max() + 1 + torch.arange(len(ids), device=model.device)).expand(
+        3, 1, -1
+    )
+    positions = torch.cat([prefix, tail], dim=2)
+    start = 0
+    cache = None
+    rebuilt = list(trajectory)
+    for i in slots:
+        end = prefix.size(-1) + i
+        state = model.model.language_model(
+            inputs_embeds=inputs[:, start:end],
+            position_ids=positions[:, :, start:end],
+            past_key_values=cache,
+            use_cache=True,
+        )
+        cache = state.past_key_values
+        vector = state.last_hidden_state[0, -1].clone()
+        inputs[0, end] = vector
+        rebuilt[i] = trajectory[i]._replace(latent_input=vector)
+        start = end
+    return rebuilt
+
+
 def replay_distribution(model, prompt, trajectory, token_mask=None):
     _, pos, _ = prompt
     device = model.device
@@ -259,7 +295,15 @@ def make_optimizer(model, learning_rate=1e-5, *, released=False):
 
 
 def run_update(
-    model, processor, optimizer, rows, images, reference=None, *, released=False
+    model,
+    processor,
+    optimizer,
+    rows,
+    images,
+    reference=None,
+    *,
+    released=False,
+    independent_reference=False,
 ):
     tokenizer = processor.tokenizer
     eos = tokenizer.eos_token_id
@@ -326,7 +370,12 @@ def run_update(
             else:
                 with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
                     ref_dist, _, _ = replay_distribution(
-                        reference, prompt, path, token_mask
+                        reference,
+                        prompt,
+                        reference_trajectory(reference, prompt, path)
+                        if independent_reference
+                        else path,
+                        token_mask,
                     )
                     reference_logp = ref_dist.gather(1, targets).squeeze(1)
                     # Sum over the vocabulary on the very same replayed prefixes.
