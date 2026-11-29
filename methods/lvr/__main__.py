@@ -17,7 +17,7 @@ def main():
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--gpus", type=int, default=1, help="GPUs for SFT on one node")
-    parser.add_argument("--eval-batch-size", type=int, default=16)
+    parser.add_argument("--eval-batch-size", type=int, default=64)
     parser.add_argument("--independent-reference", action="store_true")
     args = parser.parse_args()
     if args.gpus < 1 or 64 % args.gpus:

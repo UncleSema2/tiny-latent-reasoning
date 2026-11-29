@@ -118,6 +118,18 @@ At each budget, SFT answered A on all 150 Jigsaw questions and RL answered B on 
 
 At eight steps, the paper reports RL scores of 67.0 on V*, 55.3 on MMVP, 32.0 on IQ-Test and 52.7 on Jigsaw. The local V* gain over SFT was 5.24 percentage points and MMVP question accuracy fell by 2.00 points. The local and published base scores also differ. The training format reward rose from 92.28% over updates 1–100 to 99.69% over 1,401–1,500. The accuracy reward on these different training questions went from 35.34% to 29.91%. [Paper, Table 2](https://arxiv.org/html/2509.24251v2#S4.T2)
 
+#### Full-pool GRPO inference throughput
+
+On one A100 80 GB, the final 3B checkpoint decoded the same first 64 V* questions at eight latent steps. Of the 64 images, 53 had a longest edge above 2,048 pixels. The warmed SGLang engine used BF16, a memory fraction of 0.55, a 512-token completion cap and image limits of 128–5,120 visual tokens. Timings include image preprocessing. Driver measurements were sampled during generation.
+
+| Concurrent requests | Questions/s | Mean GPU utilization (%) | Peak GPU memory (GiB) |
+| ---: | ---: | ---: | ---: |
+| 16 | 1.836 | 89.4 | 48.82 |
+| 32 | 1.862 | 94.8 | 48.87 |
+| 64 | 1.891 | 93.9 | 48.92 |
+
+The single-command runner defaults to 64 concurrent requests. The stored full-pool RL accuracy table used concurrency 16.
+
 #### MMVP scoring control
 
 At eight latent steps we compared the released 7B model on the original 300 MMVP questions under two evaluation protocols. With the original option formatting, Transformers SDPA and the original CSV labels, the released weights answered 215/300 correctly (71.67%), matching the paper's headline score. The SHA-256 of the original CSV was `f10b751410b678f8c922124c2b6dd0d6370d78d3dffc9e83458d109b0746e12f`. The pinned lmms-eval/SGLang predictions differed on 19 answer letters. Those predictions scored 216/300 on the original labels and 220/300 on the corrected labels. Thus four points in the count came from the four label changes and one net point from different predictions. The protocols also differ in prompts and runtime, so this comparison does not isolate the effect of either one. [Released inference and prompt](https://github.com/VincentLeebang/lvr/blob/637a9f7e17e865b1372b65f182197fbc4a5a1449/evaluation/evaluation.py) · [LVR Table 1](https://arxiv.org/html/2509.24251v2#S4.T1)
