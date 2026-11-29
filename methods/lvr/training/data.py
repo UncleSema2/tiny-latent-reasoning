@@ -22,11 +22,11 @@ IMAGE_REVISION = "223d2d8c1146fda2bb918801b8276c587b78b61c"
 ANNOTATION_URL = "https://drive.usercontent.google.com/download?id=1RUbKMQU3H7u8iWDqpDv8aiYDMlUaDIlE&export=download&confirm=t"
 
 
-def load_rows(root):
+def prepare_annotations(root, names):
     root.mkdir(parents=True, exist_ok=True)
     directory = root / "lvr_data"
     with FileLock(root / ".lvr-data.lock"):
-        if not all((directory / name).is_file() for name in ANNOTATIONS):
+        if not all((directory / name).is_file() for name in names):
             with urllib.request.urlopen(ANNOTATION_URL, timeout=120) as response:
                 archive = response.read()
             if (
@@ -36,10 +36,15 @@ def load_rows(root):
                 raise ValueError("LVR annotation archive checksum mismatch")
             directory.mkdir(exist_ok=True)
             with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
-                for name in ANNOTATIONS:
+                for name in names:
                     tmp = directory / (name + ".tmp")
                     tmp.write_bytes(zipped.read("lvr_data/" + name))
                     tmp.replace(directory / name)
+    return directory
+
+
+def load_rows(root):
+    directory = prepare_annotations(root, ANNOTATIONS)
     rows = []
     for name, digest in ANNOTATIONS.items():
         data = (directory / name).read_bytes()

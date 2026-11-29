@@ -1,11 +1,15 @@
-"""Reproduce the 7B SFT and 3B SFT/GRPO comparisons from prepared LVR data."""
+"""Reproduce the 7B SFT and 3B SFT/GRPO comparisons from pinned public inputs."""
 
 import argparse
 import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from huggingface_hub import hf_hub_download
+
+from .training.data import ANNOTATIONS, prepare_annotations
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def main():
@@ -21,11 +25,22 @@ def main():
     if args.eval_batch_size < 1:
         parser.error("--eval-batch-size must be positive")
     data = args.data.resolve()
-    annotations = data / "lvr_data/virl39k.json"
-    images = data / "images"
-    if not annotations.is_file() or not (images / "ViRL39K").is_dir():
-        parser.error("provide lvr_data/virl39k.json and images/ViRL39K under --data")
     output = args.output.resolve()
+    if output.exists():
+        parser.error("--output must be a new directory")
+    annotations = (
+        prepare_annotations(data, [*ANNOTATIONS, "virl39k.json"]) / "virl39k.json"
+    )
+    images = data / "images"
+    if not (images / "ViRL39K").is_dir():
+        images = Path(
+            hf_hub_download(
+                "TIGER-Lab/ViRL39K",
+                "images.zip",
+                repo_type="dataset",
+                revision="812ec617dea4bc8a4e751663b88e4ebb7de4d00e",
+            )
+        )
     output.mkdir(parents=True, exist_ok=False)
 
     def run(*arguments):
