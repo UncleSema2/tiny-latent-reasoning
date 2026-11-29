@@ -4,15 +4,28 @@ import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
 import torch
 
 from methods.lvr import grpo_release
-from methods.lvr.grpo_calibration import make_scheduler, validate_resume
+from methods.lvr.grpo_calibration import input_manifest, make_scheduler, validate_resume
 from methods.lvr.grpo_pilot import Action
 
 
 class ReleasedRecipeTests(unittest.TestCase):
+    def test_image_archive_and_extracted_tree_give_identical_manifests(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "ViRL39K").mkdir()
+            (root / "ViRL39K" / "one.png").write_bytes(b"same image bytes")
+            groups = [[{"id": 17, "image": "ViRL39K/one.png"}]]
+            expected = input_manifest(root, root, groups)
+            with ZipFile(root / "images.zip", "w") as zipped:
+                zipped.write(root / "ViRL39K" / "one.png", "images/one.png")
+            with ZipFile(root / "images.zip") as zipped:
+                self.assertEqual(input_manifest(root, zipped, groups), expected)
+
     def test_released_mask_includes_closing_marker_and_excludes_opening(self):
         ids = [1, 20, 31, 31, 21, 2, 22, 20, 3, 21]
         path = [Action(token, None, 0.0) for token in ids]

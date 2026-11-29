@@ -90,6 +90,8 @@ The recipe shuffles all 38,870 ViRL questions with seed 42 and uses four distinc
 
 The single-GPU implementation processes the groups sequentially and uses the policy rollout's latent vectors for both policy and frozen-reference KL scoring. The released reference recreates latents with its own weights. The training horizon and checkpoint derive from the paper's 1,500-update target and the independent local SFT run.
 
+Pass the original ViRL `images.zip` directly to `--images` to read archive members without extraction. The input manifest checks the same uncompressed image bytes in both layouts.
+
 The trainer saves every 100 updates by default. Use `--save-at 5` to save an additional early checkpoint. To resume, keep the same step target, SFT checkpoint and dataset and pass `--resume PATH` and a fresh `--output` directory. Model, AdamW, scheduler and RNG states restore the next update using the original learning-rate schedule and batch order. Run the evaluation command for each of the fixed budgets 4, 8 and 16 once the checkpoint is ready.
 
 ```sh

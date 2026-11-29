@@ -10,6 +10,7 @@ from fractions import Fraction
 from pathlib import Path
 from time import perf_counter
 from typing import NamedTuple
+from zipfile import ZipFile
 
 import torch
 from PIL import Image
@@ -31,6 +32,13 @@ class Action(NamedTuple):
     sampled_logp: float
 
 
+def open_image(images, name):
+    if isinstance(images, ZipFile):
+        relative = Path(name).relative_to("ViRL39K")
+        return images.open("images/" + relative.as_posix())
+    return (images / name).open("rb")
+
+
 def prepare(model, processor, row, images, *, released=False):
     question, answer = row["conversations"]
     text = question["value"]
@@ -46,7 +54,7 @@ def prepare(model, processor, row, images, *, released=False):
     prompt = processor.apply_chat_template(
         messages, tokenize=False, add_generation_prompt=True
     )
-    with Image.open(images / row["image"]) as im:
+    with open_image(images, row["image"]) as source, Image.open(source) as im:
         batch = processor(
             text=[prompt], images=[im.convert("RGB")], return_tensors="pt"
         ).to(model.device)

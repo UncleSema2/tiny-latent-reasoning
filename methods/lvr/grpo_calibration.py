@@ -7,9 +7,11 @@ import math
 import os
 import random
 import re
+from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
+from zipfile import ZipFile
 
 import torch
 from transformers import get_cosine_schedule_with_warmup, set_seed
@@ -72,13 +74,18 @@ def input_manifest(checkpoint, images, groups):
             }
         )
     )
+
+    def image_digest(name):
+        with pilot.open_image(images, name) as source:
+            return hashlib.file_digest(source, "sha256").hexdigest()
+
     return {
         "recipe": 1,
         "seed": 42,
         "annotations_sha256": pilot.ANNOTATIONS_SHA256,
         "sft_files": {p.name: digest(p) for p in files},
         "groups": [
-            [(row["id"], digest(images / row["image"])) for row in group]
+            [(row["id"], image_digest(row["image"])) for row in group]
             for group in groups
         ],
     }
@@ -150,6 +157,13 @@ def main():
         help="Calibration checkpoint to restore into a fresh output directory",
     )
     args = parser.parse_args()
+    with (
+        ZipFile(args.images) if args.images.is_file() else nullcontext(args.images)
+    ) as images:
+        train(parser, args, images)
+
+
+def train(parser, args, images):
     released = args.recipe == "released"
     if args.independent_reference and not released:
         parser.error("--independent-reference requires --recipe released")
@@ -170,7 +184,7 @@ def main():
         if released
         else batches(args.annotations, args.steps)
     )
-    recipe = input_manifest(args.checkpoint, args.images, groups)
+    recipe = input_manifest(args.checkpoint, images, groups)
     # Recipe version 1 uses the paper learning rate unless an override is recorded.
     if released:
         recipe.update(
@@ -231,7 +245,7 @@ def main():
             processor,
             optimizer,
             groups[step - 1],
-            args.images,
+            images,
             reference,
             released=released,
             independent_reference=args.independent_reference,
