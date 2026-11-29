@@ -118,6 +118,12 @@ At each budget, SFT answered A on all 150 Jigsaw questions and RL answered B on 
 
 At eight steps, the paper reports RL scores of 67.0 on V*, 55.3 on MMVP, 32.0 on IQ-Test and 52.7 on Jigsaw. The local V* gain over SFT was 5.24 percentage points and MMVP question accuracy fell by 2.00 points. The local and published base scores also differ. The training format reward rose from 92.28% over updates 1–100 to 99.69% over 1,401–1,500. The accuracy reward on these different training questions went from 35.34% to 29.91%. [Paper, Table 2](https://arxiv.org/html/2509.24251v2#S4.T2)
 
+#### MMVP scoring control
+
+At eight latent steps we compared the released 7B model on the original 300 MMVP questions under two evaluation protocols. With the original option formatting, Transformers SDPA and the original CSV labels, the released weights answered 215/300 correctly (71.67%), matching the paper's headline score. The SHA-256 of the original CSV was `f10b751410b678f8c922124c2b6dd0d6370d78d3dffc9e83458d109b0746e12f`. The pinned lmms-eval/SGLang predictions differed on 19 answer letters. Those predictions scored 216/300 on the original labels and 220/300 on the corrected labels. Thus four points in the count came from the four label changes and one net point from different predictions. The protocols also differ in prompts and runtime, so this comparison does not isolate the effect of either one. [Released inference and prompt](https://github.com/VincentLeebang/lvr/blob/637a9f7e17e865b1372b65f182197fbc4a5a1449/evaluation/evaluation.py) · [LVR Table 1](https://arxiv.org/html/2509.24251v2#S4.T1)
+
+Rescoring the existing 3B predictions with the original labels changed SFT from 196 to 194 correct and left GRPO at 190. The MMVP decline after RL persists under either label set.
+
 ## LUT
 
 1. Freeze a seeded 60,000-example Visual-CoT sample with stable IDs and source subsets. Project it to image, question and answer. Record the source revision and sample digest so the vanilla SFT control and LUT teacher see the same examples. Treat the sample as a reproduction choice until the authors' exact IDs can be verified.
