@@ -234,6 +234,12 @@ The decoder emits the opening delimiter, feeds each continuous state back as the
 
 ### LVR 7B architectural ablations
 
+To run the main comparisons and the three architectural variants in one command:
+
+```sh
+uv run --frozen --extra train --extra eval -m methods.lvr --data data/lvr --output runs/lvr-full --gpus 8 --with-ablations
+```
+
 Use the same Visual CoT data, seed, optimizer schedule and global batch as the headless 7B run. Each invocation trains one variant for 2,500 updates and evaluates its checkpoint with SGLang and lmms-eval at budgets 4, 8 and 16.
 
 ```sh
