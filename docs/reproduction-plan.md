@@ -231,3 +231,23 @@ uv run --frozen --extra eval scripts/baseline.py lut --lut-core \
 ```
 
 The decoder emits the opening delimiter, feeds each continuous state back as the next input embedding, then emits the closing delimiter and decodes the answer. The answer scorer receives text with special tokens removed. The count of generated tokens includes the latent placeholders and delimiters. Report the eight-step result separately from the best score per benchmark across budgets 8, 10, 12 and 16. [LUT inference and evaluation](https://arxiv.org/html/2608.00743v1#S4.SS1)
+
+### LVR 7B architectural ablations
+
+To run the main comparisons and the three architectural variants in one command:
+
+```sh
+uv run --frozen --extra train --extra eval -m methods.lvr --data data/lvr --output runs/lvr-full --gpus 8 --with-ablations
+```
+
+Use the same Visual CoT data, seed, optimizer schedule and global batch as the headless 7B run. Each invocation trains one variant for 2,500 updates and evaluates its checkpoint with SGLang and lmms-eval at budgets 4, 8 and 16.
+
+```sh
+for variant in simple glu latent-end; do
+  uv run --frozen --extra train --extra eval scripts/lvr_sft.py \
+    --size 7b --gpus 8 --accumulation 8 --variant "$variant" \
+    --data data/lvr --output "runs/lvr-7b-$variant" || exit 1
+done
+```
+
+The simple head uses layer normalization and two equal-width linear layers with GELU. The gated head uses the base decoder's intermediate width and SiLU, following the released implementation. The learned end vector has initial norm approximately equal to the square root of the hidden size. Its preceding position receives a separate mean-squared loss with weight 0.1. Decoding uses the released default mean-squared distance threshold of 0.02 and the selected maximum latent budget. The paper discusses several distance metrics and thresholds without identifying a unique setting for its Table 3 row. [LVR Table 3](https://arxiv.org/html/2509.24251v2#S4.T3) · [Author implementation](https://github.com/VincentLeebang/lvr/tree/637a9f7e17e865b1372b65f182197fbc4a5a1449/src/model)

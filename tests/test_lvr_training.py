@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import torch
 import torch.nn.functional as F
@@ -129,6 +129,75 @@ class LVRTrainingTests(unittest.TestCase):
             save_file(weights, path)
             with self.assertRaisesRegex(ValueError, "missing_keys"):
                 load_base(QwenWithLVR, folder, disable_mmap=True)
+
+    def test_ablation_parameters_receive_gradients_and_reload(self):
+        from methods.lvr.variants import init_variant
+
+        config = Qwen2_5_VLConfig(
+            text_config={
+                "vocab_size": 32,
+                "hidden_size": 16,
+                "intermediate_size": 32,
+                "num_hidden_layers": 1,
+                "num_attention_heads": 2,
+                "num_key_value_heads": 1,
+            },
+            vision_config={
+                "depth": 1,
+                "hidden_size": 16,
+                "intermediate_size": 32,
+                "num_heads": 2,
+                "out_hidden_size": 16,
+            },
+            image_token_id=3,
+            lvr_id=2,
+            lvr_latent_end_id=4,
+        )
+        for variant in ("simple", "glu", "latent-end"):
+            with self.subTest(variant=variant), TemporaryDirectory() as folder:
+                model = QwenWithLVR(config)
+                config.lvr_head = variant != "latent-end"
+                config.lvr_head_type = variant
+                config.latent_end_token = variant == "latent-end"
+                init_variant(model, config)
+                ids = torch.tensor([[3, 1, 2, 4, 5]])
+                features = torch.randn(1, 16)
+                hidden = torch.randn(1, 5, 16, requires_grad=True)
+                with (
+                    patch.object(
+                        model,
+                        "get_image_features",
+                        return_value=SimpleNamespace(pooler_output=[features]),
+                    ),
+                    patch.object(
+                        model.model,
+                        "forward",
+                        return_value=SimpleNamespace(last_hidden_state=hidden),
+                    ),
+                ):
+                    loss = model(
+                        ids,
+                        ids != 0,
+                        None,
+                        None,
+                        torch.tensor([0]),
+                        torch.tensor([[-100, 1, -100, 4, 5]]),
+                    )["loss"]
+                    loss.backward()
+                extra = {
+                    n: p for n, p in model.named_parameters() if n.startswith("lvr_")
+                }
+                self.assertTrue(extra)
+                self.assertTrue(
+                    all(
+                        p.grad is not None and p.grad.norm() > 0 for p in extra.values()
+                    )
+                )
+                model.save_pretrained(folder)
+                restored = load_base(QwenWithLVR, folder, disable_mmap=True)
+                for name, weight in extra.items():
+                    torch.testing.assert_close(restored.get_parameter(name), weight)
+                config.lvr_head = config.latent_end_token = False
 
     def test_regions_follow_merged_row_major_grid(self):
         self.assertEqual(region_indices([0.5, 0, 1, 1], 4, 8, 2), [2, 3, 6, 7])

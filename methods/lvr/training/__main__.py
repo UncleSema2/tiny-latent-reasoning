@@ -27,6 +27,7 @@ from transformers.conversion_mapping import (
 from transformers.models.qwen2_vl.image_processing_qwen2_vl import smart_resize
 from transformers.trainer_utils import get_last_checkpoint
 
+from ..variants import init_variant
 from .data import ANNOTATIONS, IMAGE_REVISION, load_rows, prepare_images
 
 REVISIONS = {
@@ -186,6 +187,10 @@ class VisualCoTBatch:
 
 
 class QwenWithLVR(Qwen2_5_VLForConditionalGeneration):
+    def __init__(self, config):
+        super().__init__(config)
+        init_variant(self, config)
+
     def forward(
         self,
         input_ids,
@@ -202,6 +207,11 @@ class QwenWithLVR(Qwen2_5_VLForConditionalGeneration):
         latent = input_ids == self.config.lvr_id
         embeds = self.get_input_embeddings()(input_ids)
         embeds[latent] = targets.to(embeds.dtype)
+        learned_end = getattr(self.config, "latent_end_token", False)
+        if learned_end:
+            end = input_ids == self.config.lvr_latent_end_id
+            embeds[end] = self.lvr_latent_end_emb.to(embeds.dtype)
+            labels = labels.masked_fill(end, -100)
         hidden = self.model(
             input_ids=input_ids,
             inputs_embeds=embeds,
@@ -215,7 +225,15 @@ class QwenWithLVR(Qwen2_5_VLForConditionalGeneration):
         ce = F.cross_entropy(
             self.lm_head(hidden[supervised]).float(), labels[:, 1:][supervised]
         )
-        mse = F.mse_loss(hidden[latent[:, 1:]].float(), targets.float())
+        predicted = hidden[latent[:, 1:]]
+        if getattr(self.config, "lvr_head", False):
+            predicted = self.lvr_head(predicted)
+        mse = F.mse_loss(predicted.float(), targets.float())
+        if learned_end:
+            end_hidden = hidden[end[:, 1:]].float()
+            mse = mse + F.mse_loss(
+                end_hidden, self.lvr_latent_end_emb.float().expand_as(end_hidden)
+            )
         return {"loss": ce + 0.1 * mse, "ce": ce.detach(), "mse": mse.detach()}
 
 
@@ -318,8 +336,15 @@ def main():
         action="store_true",
         help="Train ordinary answer SFT on the same examples and adaptive batches",
     )
+    parser.add_argument(
+        "--variant",
+        choices=("headless", "simple", "glu", "latent-end"),
+        default="headless",
+    )
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
+    if args.answer_only and args.variant != "headless":
+        parser.error("LVR variants require region supervision")
     if args.stop_after is not None and not 1 <= args.stop_after <= args.steps:
         parser.error("--stop-after must be between 1 and --steps")
     if not args.overfit and args.batch_size != 1:
@@ -363,7 +388,12 @@ def main():
         setattr(model.config, key, processor.tokenizer.convert_tokens_to_ids(tok))
     if len(processor.tokenizer) > model.get_input_embeddings().num_embeddings:
         model.resize_token_embeddings(len(processor.tokenizer))
-    model.config.lvr_head = model.config.latent_end_token = False
+    model.config.lvr_head = args.variant in ("simple", "glu")
+    model.config.latent_end_token = args.variant == "latent-end"
+    if model.config.lvr_head:
+        model.config.lvr_head_type = args.variant
+    if args.variant != "headless":
+        init_variant(model, model.config)
     model.model.visual.requires_grad_(False)
     if not args.fsdp:
         model.model.visual.to(torch.bfloat16)
@@ -420,6 +450,8 @@ def main():
         "answer_only": args.answer_only,
         "fsdp": args.fsdp,
     }
+    if args.variant != "headless":
+        recipe["variant"] = args.variant
     manifest = args.output / "sft_recipe.json"
     checkpoint = None
     if args.resume:
