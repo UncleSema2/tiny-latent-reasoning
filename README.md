@@ -300,7 +300,7 @@ For this checkpoint, eight-step decoding on the same 64 high-resolution V* quest
 | 32 | 1.894 | 93.0 | 42.78 |
 | 64 | 1.913 | 95.3 | 42.78 |
 
-### Reproduce the main LVR comparisons
+### Reproduce the measured local LVR comparisons
 
 From a recursive checkout, use a new output directory. The runner fetches the pinned LVR annotations, Visual CoT image parts and ViRL image archive. Existing extracted inputs under `--data` are reused. The command trains both SFT models for 2,500 updates with a global batch of 64 adaptive packs, evaluates both, trains 3B GRPO for 1,500 updates and evaluates the final policy. Each evaluation uses 4, 8 and 16 latent steps. The GPU count controls single-node SFT. GRPO and evaluation use one GPU.
 
@@ -309,3 +309,29 @@ uv run --frozen --extra train --extra eval -m methods.lvr --data data/lvr --outp
 ```
 
 The [measured GRPO comparison](docs/reproduction-plan.md#full-pool-3b-grpo-results) started from an independently trained 3B SFT checkpoint. This command trains its own starting checkpoint. By default GRPO follows the measured shared-latent replay. Add `--independent-reference` to reconstruct the continuous inputs using the frozen reference weights. The training manifest records this choice and validates it on restart. For interrupted runs, use the stage-specific resume commands in the training plan.
+
+### Reproduce the author-trainer LVR comparisons
+
+The author profile uses the adaptive-packing SFT and latent GRPO trainers at
+[upstream revision `637a9f7`](https://github.com/VincentLeebang/lvr/tree/637a9f7e17e865b1372b65f182197fbc4a5a1449).
+Check out that revision and use two Python 3.11 training environments.
+Use Transformers 4.54.1 for SFT and 4.51.3 for GRPO. Both environments
+use PyTorch 2.6.0, DeepSpeed 0.16.7, TRL 0.17.0, Accelerate 1.6.0,
+FlashAttention 2.7.4.post1, and `qwen-vl-utils` 0.0.11. The GRPO environment
+also needs `math-verify` 0.8.0. Use a CUDA toolkit that matches the PyTorch build.
+
+On a host with eight GPUs, run:
+
+```bash
+uv run --frozen --extra train --extra eval -m methods.lvr.author \
+  --upstream /path/to/lvr --sft-python /path/to/sft-env/bin/python \
+  --grpo-python /path/to/grpo-env/bin/python --data data/lvr --output runs/lvr-author
+```
+
+The command prepares the pinned Visual CoT and ViRL data, runs 2,500 SFT
+updates for each backbone, and runs 1,500 GRPO updates from the final 3B SFT
+checkpoint. GRPO uses the paper's learning rate of `1e-5` and KL coefficient
+of `0.04`. The remaining optimizer and image-processing settings come from
+the public launch script. The author evaluator and the SGLang plus
+`lmms-eval` suite both use 4, 8, and 16 latent steps. Predictions and metrics
+are saved under `author-evaluation/` and `evaluation/`, respectively.
