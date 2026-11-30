@@ -4,8 +4,10 @@ The base checkpoints already have full-suite measurements. Use those predictions
 
 ## LVR
 
-1. Evaluate the step-2,500 SFT checkpoint at 4, 8 and 16 latent steps. Compare each budget with step 500, the released checkpoint and Qwen2.5-VL-7B on identical questions. Report both V* subsets, MMVP question and pair accuracy, and individual BLINK tasks. Inspect paired disagreements and the frequency of complete latent spans.
-2. Use the saved mixed-question GRPO run as a control. Before training on the full ViRL answer set, verify the released reward, latent loss mask and scheduler on fixed trajectories. Start the cosine schedule with a 1,500-update horizon so a restart can restore its exact position. Compare the resulting model with SFT at all three decoding budgets against Table 2. [LVR, §4](https://arxiv.org/html/2509.24251v2#S4)
+The main comparisons use the standard LVR model and fixed decoding budgets of 4, 8 and 16 latent steps.
+
+1. **Table 1.** Compare the locally trained 7B LVR-SFT checkpoint with Qwen2.5-VL-7B and the released LVR-7B weights. The full suite includes V*, its two subsets, MMVP and the five BLINK tasks. [7B results](../README.md#lvr-7b-after-2500-training-steps) · [Paper Table 1](https://arxiv.org/html/2509.24251v2#S4.T1)
+2. **Table 2.** Compare the local 3B SFT and 1,500-update GRPO checkpoints. The suite includes V*, MMVP, BLINK IQ-Test and BLINK Jigsaw. [3B GRPO results](#full-pool-3b-grpo-results) · [Paper Table 2](https://arxiv.org/html/2509.24251v2#S4.T2)
 
 ### Run one 3B latent GRPO update
 
@@ -153,6 +155,16 @@ The single-command runner defaults to 64 concurrent requests. The stored full-po
 At eight latent steps we compared the released 7B model on the original 300 MMVP questions under two evaluation protocols. With the original option formatting, Transformers SDPA and the original CSV labels, the released weights answered 215/300 correctly (71.67%), matching the paper's headline score. The SHA-256 of the original CSV was `f10b751410b678f8c922124c2b6dd0d6370d78d3dffc9e83458d109b0746e12f`. The pinned lmms-eval/SGLang predictions differed on 19 answer letters. Those predictions scored 216/300 on the original labels and 220/300 on the corrected labels. Thus four points in the count came from the four label changes and one net point from different predictions. The protocols also differ in prompts and runtime, so this comparison does not isolate the effect of either one. [Released inference and prompt](https://github.com/VincentLeebang/lvr/blob/637a9f7e17e865b1372b65f182197fbc4a5a1449/evaluation/evaluation.py) · [LVR Table 1](https://arxiv.org/html/2509.24251v2#S4.T1)
 
 Rescoring the existing 3B predictions with the original labels changed SFT from 196 to 194 correct and left GRPO at 190. The MMVP decline after RL persists under either label set.
+
+We also reran all three 7B checkpoints on the pinned MMVP image dataset with the released evaluator's question and option formatting, original CSV labels, and answer extraction. The evaluator used lmms-eval and SGLang on one A100, BF16, greedy decoding, a 512-token completion cap, 16 concurrent requests and 128–5,120 visual tokens. LVR checkpoints used a fixed eight-step budget. Document IDs, hashes, prompts and targets matched across runs.
+
+| 7B checkpoint | Questions | Pairs | Fixed / lost versus base |
+| --- | ---: | ---: | ---: |
+| Qwen2.5-VL-Instruct | 217/300 (72.33%) | 70/150 (46.67%) | — |
+| Local LVR-SFT | 217/300 (72.33%) | 70/150 (46.67%) | 14 / 14 |
+| Released LVR | 216/300 (72.00%) | 70/150 (46.67%) | 14 / 15 |
+
+The published comparison reports a five-point gain on MMVP. The matched local comparison found equal accuracy for the base and the independently trained LVR checkpoint. [Paper Table 1](https://arxiv.org/html/2509.24251v2#S4.T1)
 
 ## LUT
 
