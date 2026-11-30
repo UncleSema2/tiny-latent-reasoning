@@ -299,3 +299,13 @@ For this checkpoint, eight-step decoding on the same 64 high-resolution V* quest
 | 16 | 1.715 | 86.4 | 42.75 |
 | 32 | 1.894 | 93.0 | 42.78 |
 | 64 | 1.913 | 95.3 | 42.78 |
+
+### Reproduce the main LVR comparisons
+
+From a recursive checkout, use a new output directory. The runner fetches the pinned LVR annotations, Visual CoT image parts and ViRL image archive. Existing extracted inputs under `--data` are reused. The command trains both SFT models for 2,500 updates with a global batch of 64 adaptive packs, evaluates both, trains 3B GRPO for 1,500 updates and evaluates the final policy. Each evaluation uses 4, 8 and 16 latent steps. The GPU count controls single-node SFT. GRPO and evaluation use one GPU.
+
+```sh
+uv run --frozen --extra train --extra eval -m methods.lvr --data data/lvr --output runs/lvr --gpus 8
+```
+
+The [measured GRPO comparison](docs/reproduction-plan.md#full-pool-3b-grpo-results) started from an independently trained 3B SFT checkpoint. This command trains its own starting checkpoint. By default GRPO follows the measured shared-latent replay. Add `--independent-reference` to reconstruct the continuous inputs using the frozen reference weights. The training manifest records this choice and validates it on restart. For interrupted runs, use the stage-specific resume commands in the training plan.

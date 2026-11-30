@@ -9,7 +9,14 @@ import torch
 from transformers import Qwen2_5_VLConfig, Qwen2_5_VLForConditionalGeneration
 
 from methods.lvr.grpo_calibration import batches, validate_resume
-from methods.lvr.grpo_pilot import GROUP, LATENTS, replay, rewards, rollout
+from methods.lvr.grpo_pilot import (
+    GROUP,
+    LATENTS,
+    reference_trajectory,
+    replay,
+    rewards,
+    rollout,
+)
 
 
 class LatentPolicyTests(unittest.TestCase):
@@ -52,6 +59,17 @@ class LatentPolicyTests(unittest.TestCase):
         with patch("torch.multinomial", side_effect=draw):
             paths = rollout(model, prompt, {2})
         self.assertEqual(len(paths), GROUP)
+        # The reference must recover its own rollout even if policy vectors differ.
+        altered = [
+            action
+            if action.latent_input is None
+            else action._replace(latent_input=torch.zeros_like(action.latent_input))
+            for action in paths[0]
+        ]
+        recovered = reference_trajectory(model, prompt, altered)
+        for expected, actual in zip(paths[0], recovered, strict=True):
+            if expected.latent_input is not None:
+                torch.testing.assert_close(actual.latent_input, expected.latent_input)
         logp, mask = replay(model, prompt, paths[0])
         self.assertEqual(mask.tolist(), [True] + [False] * LATENTS + [True, True])
         cached = torch.tensor([t[2] for t in paths[0]])[mask]

@@ -4,8 +4,10 @@ The base checkpoints already have full-suite measurements. Use those predictions
 
 ## LVR
 
-1. Evaluate the step-2,500 SFT checkpoint at 4, 8 and 16 latent steps. Compare each budget with step 500, the released checkpoint and Qwen2.5-VL-7B on identical questions. Report both V* subsets, MMVP question and pair accuracy, and individual BLINK tasks. Inspect paired disagreements and the frequency of complete latent spans.
-2. Use the saved mixed-question GRPO run as a control. Before training on the full ViRL answer set, verify the released reward, latent loss mask and scheduler on fixed trajectories. Start the cosine schedule with a 1,500-update horizon so a restart can restore its exact position. Compare the resulting model with SFT at all three decoding budgets against Table 2. [LVR, §4](https://arxiv.org/html/2509.24251v2#S4)
+The main comparisons use the standard LVR model and fixed decoding budgets of 4, 8 and 16 latent steps.
+
+1. **Table 1.** Compare the locally trained 7B LVR-SFT checkpoint with Qwen2.5-VL-7B and the released LVR-7B weights. The full suite includes V*, its two subsets, MMVP and the five BLINK tasks. [7B results](../README.md#lvr-7b-after-2500-training-steps) · [Paper Table 1](https://arxiv.org/html/2509.24251v2#S4.T1)
+2. **Table 2.** Compare the local 3B SFT and 1,500-update GRPO checkpoints. The suite includes V*, MMVP, BLINK IQ-Test and BLINK Jigsaw. [3B GRPO results](#full-pool-3b-grpo-results) · [Paper Table 2](https://arxiv.org/html/2509.24251v2#S4.T2)
 
 ### Run one 3B latent GRPO update
 
@@ -74,6 +76,95 @@ The local SFT and GRPO checkpoints answered the same questions with greedy decod
 At eight latent steps, the step-100 checkpoint solved 14 V* questions missed by SFT and missed six that SFT solved. It produced an answer letter on all 150 IQ-Test questions. The step-1,500 checkpoint produced 139, 138 and 139 empty IQ-Test responses at 4, 8 and 16 latent steps, respectively. Every empty response reached the 512-token cap. A token trace on the first failing IQ-Test question at eight latent steps reproduced the empty response. Its 512 tokens comprised one opening marker, four closing markers and 507 latent-end markers. The SFT checkpoint produced a letter on all 150 questions at each budget. Across sampled training responses, the format reward rate fell from 96.28% on updates 1–100 to 50.91% on updates 1,401–1,500. Exact conditional KL on replayed prefixes rose from 0.0793 to 0.8965 over the same windows.
 
 This experiment used the local SFT checkpoint, a 64-token training completion cap and a constant learning rate. Its two answer types cover 30,458 of the 38,870 annotated ViRL rows. The 1,500 updates used 6,000 distinct rows sampled from those two pools. The released launcher sets a 512-token completion cap, cosine scheduling with 3% warmup and 0.1 weight decay. Its trainer masks tokens from the opening marker through the latent span up to the closing marker. The local calibration scores the opening marker and masks the actions sampled during latent feedback. These differences define the checks needed before testing the released recipe. [LVR Table 2](https://arxiv.org/html/2509.24251v2#S4.T2) · [Released launcher](https://github.com/VincentLeebang/lvr/blob/637a9f7e17e865b1372b65f182197fbc4a5a1449/scripts/finetune_lvr_stage2_3b.sh) · [Released trainer](https://github.com/VincentLeebang/lvr/blob/637a9f7e17e865b1372b65f182197fbc4a5a1449/src/trainer/grpo_trainer.py#L740-L757)
+
+### Run the released settings on the full ViRL pool
+
+Run the 1,500-update recipe from the original local 3B SFT checkpoint.
+
+```sh
+uv run --frozen --extra train --extra eval -m methods.lvr.grpo_calibration \
+  --recipe released --checkpoint runs/lvr-3b-sft/model \
+  --annotations data/lvr/lvr_data/virl39k.json --images data/lvr/images \
+  --output runs/lvr-3b-grpo-released
+```
+
+The recipe shuffles all 38,870 ViRL questions with seed 42 and uses four distinct questions per update. It generates eight responses per question with temperature 0.9, top-k 50, eight latent steps and a 512-token completion cap. Training caps the prompt at 4,096 tokens and the image at 2,560 visual tokens. Accuracy uses symbolic verification and falls back to answer-string equality. The token loss follows the released LVR-span mask and normalizes by the scored tokens in each four-response microbatch. AdamW uses peak learning rate 5e-6 and weight decay 0.1 on matrix weights. A cosine schedule warms up for 45 updates. [Released launcher](https://github.com/VincentLeebang/lvr/blob/637a9f7e17e865b1372b65f182197fbc4a5a1449/scripts/finetune_lvr_stage2_3b.sh) · [Released reward functions](https://github.com/VincentLeebang/lvr/blob/637a9f7e17e865b1372b65f182197fbc4a5a1449/src/train/reward_funcs.py)
+
+The single-GPU implementation processes the groups sequentially. By default it uses the policy rollout's latent vectors for both policy and frozen-reference KL scoring. The released reference recreates latents with its own weights. The training horizon and checkpoint derive from the paper's 1,500-update target and the independent local SFT run.
+
+Pass the original ViRL `images.zip` directly to `--images` to read archive members without extraction. The input manifest checks the same uncompressed image bytes in both layouts.
+
+The trainer saves every 100 updates by default. Use `--save-at 5` to save an additional early checkpoint. To resume, keep the same step target, SFT checkpoint and dataset and pass `--resume PATH` and a fresh `--output` directory. Model, AdamW, scheduler and RNG states restore the next update using the original learning-rate schedule and batch order. Run the evaluation command for each of the fixed budgets 4, 8 and 16 once the checkpoint is ready.
+
+```sh
+uv run --frozen --extra train --extra eval scripts/baseline.py lvr --size 3b \
+  --checkpoint runs/lvr-3b-grpo-released/checkpoint-1500 --lvr-steps 8 \
+  --batch-size 16 --output results/lvr-3b-grpo-released-8
+```
+
+### Full-pool 3B GRPO results
+
+Starting from the independent 3B SFT checkpoint, the released-settings recipe completed 1,500 optimizer updates on 6,000 distinct questions sampled from the 38,870-question ViRL pool. Each update used four questions and eight responses per question. The results below use the final checkpoint, greedy decoding and the same prompt, target and document hash for each paired SFT and RL prediction. Scores are percentages. V* subsets also appear in V* overall.
+
+| Metric | Denominator | SFT 4 | RL 4 | SFT 8 | RL 8 | SFT 16 | RL 16 | Fixed / lost at 8 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| V* overall | 191 | 68.59 | 73.30 | 69.11 | 74.35 | 69.63 | 73.82 | 21 / 11 |
+| V* Direct Attributes | 115 | 74.78 | 79.13 | 74.78 | 80.00 | 76.52 | 79.13 | 7 / 1 |
+| V* Relative Position | 76 | 60.53 | 65.79 | 59.21 | 65.79 | 59.21 | 65.79 | 15 / 10 |
+| MMVP questions | 300 | 64.67 | 63.00 | 65.33 | 63.33 | 65.00 | 63.67 | 44 / 50 |
+| MMVP pairs | 150 | 33.33 | 30.67 | 34.67 | 32.00 | 36.00 | 32.00 | 17 / 21 |
+| BLINK IQ-Test | 150 | 30.00 | 32.00 | 31.33 | 32.00 | 29.33 | 32.00 | 15 / 14 |
+| BLINK Jigsaw | 150 | 52.67 | 47.33 | 52.67 | 47.33 | 52.67 | 47.33 | 71 / 79 |
+
+At each budget, SFT answered A on all 150 Jigsaw questions and RL answered B on all 150. Their scores equal the frequencies of those labels. Both models produced an answer on every IQ-Test question. V* subsets run as separate evaluator tasks, so their predictions can differ from the corresponding rows in the overall task.
+
+At eight steps, the paper reports RL scores of 67.0 on V*, 55.3 on MMVP, 32.0 on IQ-Test and 52.7 on Jigsaw. The local V* gain over SFT was 5.24 percentage points and MMVP question accuracy fell by 2.00 points. The local and published base scores also differ. The training format reward rose from 92.28% over updates 1–100 to 99.69% over 1,401–1,500. The accuracy reward on these different training questions went from 35.34% to 29.91%. [Paper, Table 2](https://arxiv.org/html/2509.24251v2#S4.T2)
+
+#### Independent reference replay
+
+Repeat the released-settings command with `--independent-reference` and a fresh output directory. This variant reconstructs the latent replay inputs with the frozen reference weights. The run reused the same starting SFT checkpoint, 6,000 question IDs, image bytes, optimizer settings and update count. The 1,500 updates took about 9 h 35 min on one A100 80 GB, with a peak of 72.2 GiB allocated. Mean update time was 22.6 s.
+
+Each budget used 16 concurrent requests and produced 982 predictions, including the V* subset tasks. We matched document IDs, document hashes, prompts and target labels with the shared-latent GRPO run. Scores are percentages.
+
+| Metric | Denominator | Shared 4 | Independent 4 | Shared 8 | Independent 8 | Shared 16 | Independent 16 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| V* overall | 191 | 73.30 | 75.92 | 74.35 | 75.92 | 73.82 | 75.39 |
+| V* Direct Attributes | 115 | 79.13 | 80.87 | 80.00 | 80.87 | 79.13 | 80.87 |
+| V* Relative Position | 76 | 65.79 | 68.42 | 65.79 | 68.42 | 65.79 | 67.11 |
+| MMVP questions | 300 | 63.00 | 63.00 | 63.33 | 63.00 | 63.67 | 63.33 |
+| MMVP pairs | 150 | 30.67 | 26.67 | 32.00 | 26.67 | 32.00 | 26.67 |
+| BLINK IQ-Test | 150 | 32.00 | 30.00 | 32.00 | 30.00 | 32.00 | 31.33 |
+| BLINK Jigsaw | 150 | 47.33 | 48.00 | 47.33 | 47.33 | 47.33 | 48.00 |
+
+At eight steps, the independent reference corrected 16 V* answers and lost 13 relative to shared replay. MMVP pair accuracy fell by eight correctly answered pairs. Jigsaw predictions shifted from all B to 140 A and 10 B, with 71 correct answers in both runs.
+
+#### Full-pool GRPO inference throughput
+
+On one A100 80 GB, the final 3B checkpoint decoded the same first 64 V* questions at eight latent steps. Of the 64 images, 53 had a longest edge above 2,048 pixels. The warmed SGLang engine used BF16, a memory fraction of 0.55, a 512-token completion cap and image limits of 128–5,120 visual tokens. Timings include image preprocessing. Driver measurements were sampled during generation.
+
+| Concurrent requests | Questions/s | Mean GPU utilization (%) | Peak GPU memory (GiB) |
+| ---: | ---: | ---: | ---: |
+| 16 | 1.836 | 89.4 | 48.82 |
+| 32 | 1.862 | 94.8 | 48.87 |
+| 64 | 1.891 | 93.9 | 48.92 |
+
+The single-command runner defaults to 64 concurrent requests. The stored full-pool RL accuracy table used concurrency 16.
+
+#### MMVP scoring control
+
+At eight latent steps we compared the released 7B model on the original 300 MMVP questions under two evaluation protocols. With the original option formatting, Transformers SDPA and the original CSV labels, the released weights answered 215/300 correctly (71.67%), matching the paper's headline score. The SHA-256 of the original CSV was `f10b751410b678f8c922124c2b6dd0d6370d78d3dffc9e83458d109b0746e12f`. The pinned lmms-eval/SGLang predictions differed on 19 answer letters. Those predictions scored 216/300 on the original labels and 220/300 on the corrected labels. Thus four points in the count came from the four label changes and one net point from different predictions. The protocols also differ in prompts and runtime, so this comparison does not isolate the effect of either one. [Released inference and prompt](https://github.com/VincentLeebang/lvr/blob/637a9f7e17e865b1372b65f182197fbc4a5a1449/evaluation/evaluation.py) · [LVR Table 1](https://arxiv.org/html/2509.24251v2#S4.T1)
+
+Rescoring the existing 3B predictions with the original labels changed SFT from 196 to 194 correct and left GRPO at 190. The MMVP decline after RL persists under either label set.
+
+We also reran all three 7B checkpoints on the pinned MMVP image dataset with the released evaluator's question and option formatting, original CSV labels, and answer extraction. The evaluator used lmms-eval and SGLang on one A100, BF16, greedy decoding, a 512-token completion cap, 16 concurrent requests and 128–5,120 visual tokens. LVR checkpoints used a fixed eight-step budget. Document IDs, hashes, prompts and targets matched across runs.
+
+| 7B checkpoint | Questions | Pairs | Fixed / lost versus base |
+| --- | ---: | ---: | ---: |
+| Qwen2.5-VL-Instruct | 217/300 (72.33%) | 70/150 (46.67%) | — |
+| Local LVR-SFT | 217/300 (72.33%) | 70/150 (46.67%) | 14 / 14 |
+| Released LVR | 216/300 (72.00%) | 70/150 (46.67%) | 14 / 15 |
+
+The published comparison reports a five-point gain on MMVP. The matched local comparison found equal accuracy for the base and the independently trained LVR checkpoint. [Paper Table 1](https://arxiv.org/html/2509.24251v2#S4.T1)
 
 ## LUT
 
