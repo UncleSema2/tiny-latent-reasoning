@@ -88,7 +88,7 @@ uv run --frozen --extra train --extra eval -m methods.lvr.grpo_calibration \
 
 The recipe shuffles all 38,870 ViRL questions with seed 42 and uses four distinct questions per update. It generates eight responses per question with temperature 0.9, top-k 50, eight latent steps and a 512-token completion cap. Training caps the prompt at 4,096 tokens and the image at 2,560 visual tokens. Accuracy uses symbolic verification and falls back to answer-string equality. The token loss follows the released LVR-span mask and normalizes by the scored tokens in each four-response microbatch. AdamW uses peak learning rate 5e-6 and weight decay 0.1 on matrix weights. A cosine schedule warms up for 45 updates. [Released launcher](https://github.com/VincentLeebang/lvr/blob/637a9f7e17e865b1372b65f182197fbc4a5a1449/scripts/finetune_lvr_stage2_3b.sh) · [Released reward functions](https://github.com/VincentLeebang/lvr/blob/637a9f7e17e865b1372b65f182197fbc4a5a1449/src/train/reward_funcs.py)
 
-The single-GPU implementation processes the groups sequentially and uses the policy rollout's latent vectors for both policy and frozen-reference KL scoring. The released reference recreates latents with its own weights. The training horizon and checkpoint derive from the paper's 1,500-update target and the independent local SFT run.
+The single-GPU implementation processes the groups sequentially. By default it uses the policy rollout's latent vectors for both policy and frozen-reference KL scoring. The released reference recreates latents with its own weights. The training horizon and checkpoint derive from the paper's 1,500-update target and the independent local SFT run.
 
 Pass the original ViRL `images.zip` directly to `--images` to read archive members without extraction. The input manifest checks the same uncompressed image bytes in both layouts.
 
@@ -117,6 +117,24 @@ Starting from the independent 3B SFT checkpoint, the released-settings recipe co
 At each budget, SFT answered A on all 150 Jigsaw questions and RL answered B on all 150. Their scores equal the frequencies of those labels. Both models produced an answer on every IQ-Test question. V* subsets run as separate evaluator tasks, so their predictions can differ from the corresponding rows in the overall task.
 
 At eight steps, the paper reports RL scores of 67.0 on V*, 55.3 on MMVP, 32.0 on IQ-Test and 52.7 on Jigsaw. The local V* gain over SFT was 5.24 percentage points and MMVP question accuracy fell by 2.00 points. The local and published base scores also differ. The training format reward rose from 92.28% over updates 1–100 to 99.69% over 1,401–1,500. The accuracy reward on these different training questions went from 35.34% to 29.91%. [Paper, Table 2](https://arxiv.org/html/2509.24251v2#S4.T2)
+
+#### Independent reference replay
+
+Repeat the released-settings command with `--independent-reference` and a fresh output directory. This variant reconstructs the latent replay inputs with the frozen reference weights. The run reused the same starting SFT checkpoint, 6,000 question IDs, image bytes, optimizer settings and update count. The 1,500 updates took about 9 h 35 min on one A100 80 GB, with a peak of 72.2 GiB allocated. Mean update time was 22.6 s.
+
+Each budget used 16 concurrent requests and produced 982 predictions, including the V* subset tasks. We matched document IDs, document hashes, prompts and target labels with the shared-latent GRPO run. Scores are percentages.
+
+| Metric | Denominator | Shared 4 | Independent 4 | Shared 8 | Independent 8 | Shared 16 | Independent 16 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| V* overall | 191 | 73.30 | 75.92 | 74.35 | 75.92 | 73.82 | 75.39 |
+| V* Direct Attributes | 115 | 79.13 | 80.87 | 80.00 | 80.87 | 79.13 | 80.87 |
+| V* Relative Position | 76 | 65.79 | 68.42 | 65.79 | 68.42 | 65.79 | 67.11 |
+| MMVP questions | 300 | 63.00 | 63.00 | 63.33 | 63.00 | 63.67 | 63.33 |
+| MMVP pairs | 150 | 30.67 | 26.67 | 32.00 | 26.67 | 32.00 | 26.67 |
+| BLINK IQ-Test | 150 | 32.00 | 30.00 | 32.00 | 30.00 | 32.00 | 31.33 |
+| BLINK Jigsaw | 150 | 47.33 | 48.00 | 47.33 | 47.33 | 47.33 | 48.00 |
+
+At eight steps, the independent reference corrected 16 V* answers and lost 13 relative to shared replay. MMVP pair accuracy fell by eight correctly answered pairs. Jigsaw predictions shifted from all B to 140 A and 10 B, with 71 correct answers in both runs.
 
 #### Full-pool GRPO inference throughput
 
