@@ -71,6 +71,15 @@ mmstar = 16
 seedbench_2_plus = 16
 ```
 
+To run both model sizes with one command, put a complete configuration like the
+one above under `[models.3b]`, `[models.3b.sft]`, `[models.3b.rl]`,
+`[models.3b.evaluation.latent_steps]` and `[models.3b.evaluation.batch_sizes]`.
+Add the corresponding `[models.7b]` tables, with `size = "7b"` and the full
+7B benchmark list from `recipes/benchmarks.toml`. Use the same command with
+this combined file; it validates both configurations first, then runs 3B and
+7B sequentially in separate output directories. A single-model file remains
+supported.
+
 Replace the example batch sizes with the fastest stable settings measured on
 the target hardware, and set API credentials in the environment. The readers
 must be importable through `PYTHONPATH`. Optional SFT `base` and `vision`

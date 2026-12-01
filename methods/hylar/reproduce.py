@@ -299,11 +299,29 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     raw = args.config.read_bytes()
-    run(
-        tomllib.loads(raw.decode()),
-        args.output.resolve(),
-        hashlib.sha256(raw).hexdigest(),
-    )
+    config = tomllib.loads(raw.decode())
+    output = args.output.resolve()
+    digest = hashlib.sha256(raw).hexdigest()
+    if "models" not in config:
+        run(config, output, digest)
+        return
+    models = config["models"]
+    if (
+        set(config) != {"models"}
+        or not isinstance(models, dict)
+        or set(models)
+        != {
+            "3b",
+            "7b",
+        }
+    ):
+        raise ValueError("The complete run requires exactly models.3b and models.7b")
+    for size in ("3b", "7b"):
+        if not isinstance(models[size], dict) or models[size].get("size") != size:
+            raise ValueError(f"models.{size}.size must be {size}")
+        _arguments(models[size], output / size)
+    for size in ("3b", "7b"):
+        run(models[size], output / size, digest)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 import json
+import sys
 import tomllib
 import unittest
 from pathlib import Path
@@ -9,6 +10,77 @@ from methods.hylar import reproduce
 
 
 class ReproductionTests(unittest.TestCase):
+    def test_complete_run_parses_real_toml_and_both_suites(self):
+        suites = tomllib.loads((reproduce.ROOT / "recipes/benchmarks.toml").read_text())
+        sections = []
+        for size in ("3b", "7b"):
+            sections.extend(
+                [
+                    f'[models.{size}]\nsize = "{size}"\ngpus = 8',
+                    f'[models.{size}.sft]\ndata = "sft"\ndataset_factory = "r:s"\ndataset_fingerprint = "a"',
+                    f'[models.{size}.rl]\ndata = "rl"\ndataset_factory = "r:r"\ndataset_fingerprint = "b"\nrow_count = 1',
+                    f"[models.{size}.evaluation.batch_sizes]\n"
+                    + "\n".join(
+                        f"{task} = 16" for task in suites["hylar"][f"tasks_{size}"]
+                    ),
+                ]
+            )
+        with TemporaryDirectory() as output:
+            root = Path(output)
+            source = root / "run.toml"
+            source.write_text("\n".join(sections))
+            with (
+                patch.object(
+                    sys,
+                    "argv",
+                    ["reproduce", "--config", str(source), "--output", str(root)],
+                ),
+                patch.object(reproduce, "run") as run,
+            ):
+                reproduce.main()
+            self.assertEqual(
+                [call.args[0]["size"] for call in run.call_args_list], ["3b", "7b"]
+            )
+
+    def test_complete_run_validates_both_models_before_running(self):
+        small = self.config()
+        large = self.config()
+        large["size"] = "7b"
+        suites = tomllib.loads((reproduce.ROOT / "recipes/benchmarks.toml").read_text())
+        large["evaluation"]["batch_sizes"] = {
+            task: 16 for task in suites["hylar"]["tasks_7b"]
+        }
+        config = {"models": {"3b": small, "7b": large}}
+        with TemporaryDirectory() as output:
+            root = Path(output)
+            source = root / "run.toml"
+            source.write_text("# parsed separately")
+            argv = ["reproduce", "--config", str(source), "--output", str(root)]
+            with (
+                patch.object(sys, "argv", argv),
+                patch.object(reproduce.tomllib, "loads", return_value=config),
+                patch.object(reproduce, "_arguments") as validate,
+                patch.object(reproduce, "run") as run,
+            ):
+                reproduce.main()
+            self.assertEqual(validate.call_count, 2)
+            self.assertEqual(
+                [call.args[1] for call in run.call_args_list],
+                [root / "3b", root / "7b"],
+            )
+
+            with (
+                patch.object(sys, "argv", argv),
+                patch.object(reproduce.tomllib, "loads", return_value=config),
+                patch.object(
+                    reproduce, "_arguments", side_effect=[None, ValueError("bad 7b")]
+                ),
+                patch.object(reproduce, "run") as run,
+                self.assertRaisesRegex(ValueError, "bad 7b"),
+            ):
+                reproduce.main()
+            run.assert_not_called()
+
     def test_evaluations_must_use_the_same_dataset_manifests(self):
         with TemporaryDirectory() as output:
             root = Path(output)
