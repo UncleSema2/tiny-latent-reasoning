@@ -146,6 +146,24 @@ def _completed_model(marker, checkpoint):
     return True
 
 
+def _check_evaluation_provenance(registry, source):
+    current = json.loads(source.read_text())
+    identity = {
+        key: current[key] for key in ("factory", "factory_sha256", "loader_fingerprint")
+    }
+    if registry.exists():
+        stored = json.loads(registry.read_text())
+        if stored["loader"] != identity:
+            raise ValueError("Evaluation dataset loader changed between tasks")
+    else:
+        stored = {"loader": identity, "datasets": {}}
+    for name, fingerprint in current["datasets"].items():
+        previous = stored["datasets"].setdefault(name, fingerprint)
+        if previous != fingerprint:
+            raise ValueError(f"Evaluation dataset manifest changed: {name}")
+    _marker(registry, stored)
+
+
 def run(config, output, config_sha256):
     sft_command, rl_command, batches = _arguments(config, output)
     source_sha256 = _source_fingerprint()
@@ -210,6 +228,11 @@ def run(config, output, config_sha256):
                         raise ValueError(
                             f"Completed evaluation has changed: {destination}"
                         )
+                    if config["evaluation"].get("dataset_loader_factory"):
+                        _check_evaluation_provenance(
+                            output / "evaluation" / "dataset_manifests.json",
+                            destination / "dataset_loader_provenance.json",
+                        )
                     continue
                 command = [
                     sys.executable,
@@ -231,6 +254,13 @@ def run(config, output, config_sha256):
                 ]
                 if config["evaluation"].get("deterministic", True):
                     command.append("--hylar-deterministic")
+                if config["evaluation"].get("dataset_loader_factory"):
+                    command.extend(
+                        [
+                            "--dataset-loader-factory",
+                            config["evaluation"]["dataset_loader_factory"],
+                        ]
+                    )
                 subprocess.run(command, cwd=ROOT, check=True)
                 results = sorted(destination.rglob("*_results.json"))
                 samples = sorted(destination.rglob("*_samples_*.jsonl"))
@@ -239,6 +269,14 @@ def run(config, output, config_sha256):
                         f"Evaluation lacks results or sample logs: {destination}"
                     )
                 files = results + samples
+                if config["evaluation"].get("dataset_loader_factory"):
+                    provenance = destination / "dataset_loader_provenance.json"
+                    if not provenance.is_file():
+                        raise ValueError("Evaluation lacks dataset loader provenance")
+                    _check_evaluation_provenance(
+                        output / "evaluation" / "dataset_manifests.json", provenance
+                    )
+                    files.append(provenance)
                 _marker(
                     done,
                     {

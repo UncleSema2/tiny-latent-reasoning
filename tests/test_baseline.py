@@ -10,6 +10,37 @@ from scripts.baseline import ROOT, main
 
 
 class BaselineTests(unittest.TestCase):
+    def test_hylar_can_use_an_in_memory_dataset_loader(self):
+        with TemporaryDirectory() as tmp:
+            (Path(tmp) / "config.json").write_text("{}")
+            argv = [
+                "baseline",
+                "hylar",
+                "--checkpoint",
+                tmp,
+                "--hylar-reasoning",
+                "--task",
+                "mmvp",
+                "--dataset-loader-factory",
+                "reader:build",
+                "--output",
+                tmp,
+            ]
+
+            def inspect(command, *, check):
+                self.assertIn("methods.hylar.eval_entry", command)
+                self.assertEqual(
+                    command[command.index("--dataset-loader-factory") + 1],
+                    "reader:build",
+                )
+                self.assertIn("--", command)
+
+            with (
+                patch.object(sys, "argv", argv),
+                patch("scripts.baseline.subprocess.run", side_effect=inspect),
+            ):
+                main()
+
     def test_hylar_reasoning_supports_complete_7b_suite(self):
         with TemporaryDirectory() as tmp:
             (Path(tmp) / "config.json").write_text("{}")

@@ -78,6 +78,10 @@ def main():
         help="Use a dedicated SGLang rendezvous port for a concurrent evaluation",
     )
     parser.add_argument("--limit", type=int)
+    parser.add_argument(
+        "--dataset-loader-factory",
+        help="Optional in-memory dataset loader factory, module:function",
+    )
     args = parser.parse_args()
     tasks = recipes[args.paper].get(f"tasks_{args.size}")
     if not tasks:
@@ -100,6 +104,8 @@ def main():
         parser.error("--hylar-reasoning requires the HyLaR suite")
     if args.hylar_deterministic and not args.hylar_steps:
         parser.error("--hylar-deterministic requires --hylar-steps")
+    if args.dataset_loader_factory and args.paper != "hylar":
+        parser.error("--dataset-loader-factory requires the HyLaR suite")
     if args.lut_core:
         tasks = recipes[args.paper]["core_tasks"]
     if args.task:
@@ -228,23 +234,34 @@ def main():
         image_size = {"shortest_edge": 128 * 28**2, "longest_edge": max_tokens * 28**2}
         config = json.dumps({"image": {"size": image_size}}, separators=(",", ":"))
         model_args += f",mm_process_config={config}"
-    command = [
-        sys.executable,
-        "-m",
-        "lmms_eval",
-        "--model",
-        "sglang",
-        "--model_args",
-        model_args,
-        "--include_path",
-        str(ROOT / "tasks"),
-        "--batch_size",
-        str(args.batch_size),
-        "--log_samples",
-        "--fail_on_error",
-        "--output_path",
-        str(args.output.resolve()),
-    ]
+    command = [sys.executable, "-m"]
+    if args.dataset_loader_factory:
+        command.extend(
+            [
+                "methods.hylar.eval_entry",
+                "--dataset-loader-factory",
+                args.dataset_loader_factory,
+                "--",
+            ]
+        )
+    else:
+        command.append("lmms_eval")
+    command.extend(
+        [
+            "--model",
+            "sglang",
+            "--model_args",
+            model_args,
+            "--include_path",
+            str(ROOT / "tasks"),
+            "--batch_size",
+            str(args.batch_size),
+            "--log_samples",
+            "--fail_on_error",
+            "--output_path",
+            str(args.output.resolve()),
+        ]
+    )
     if args.lvr_steps:
         command.extend(["--gen_kwargs", "max_new_tokens=512,temperature=0"])
     if args.hylar_steps or args.hylar_reasoning:

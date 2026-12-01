@@ -73,7 +73,14 @@ must be importable through `PYTHONPATH`. Optional SFT `base` and `vision`
 entries select local snapshots; optional RL `judge_client_factory` and
 `fallback_model` select the API client and fallback. SGLang batch-invariant
 inference is enabled by default; `deterministic = false` in `[evaluation]`
-disables it.
+disables it. An optional `dataset_loader_factory = "module:function"` in
+`[evaluation]` supplies an in-memory replacement for `datasets.load_dataset`;
+its loader must expose a SHA-256 `fingerprint` and a `provenance` mapping of
+dataset identifiers to manifest hashes. The runner records and compares these
+identities across evaluation tasks and checkpoints. For encoded media that is
+not typed as an image by the dataset library, the loader can expose a
+`media_columns` mapping; those columns are removed from result documents while
+remaining available to model inference.
 The output directory
 stores configuration and source fingerprints, checkpoints and evaluation
 results. A repeated command resumes completed stages only after checking their

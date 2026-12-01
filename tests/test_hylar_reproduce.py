@@ -9,6 +9,24 @@ from methods.hylar import reproduce
 
 
 class ReproductionTests(unittest.TestCase):
+    def test_evaluations_must_use_the_same_dataset_manifests(self):
+        with TemporaryDirectory() as output:
+            root = Path(output)
+            source, registry = root / "source.json", root / "registry.json"
+            provenance = {
+                "factory": "reader:build",
+                "factory_sha256": "a",
+                "loader_fingerprint": "b",
+                "datasets": {"repo@revision": "first"},
+            }
+            source.write_text(json.dumps(provenance))
+            reproduce._check_evaluation_provenance(registry, source)
+            reproduce._check_evaluation_provenance(registry, source)
+            provenance["datasets"]["repo@revision"] = "second"
+            source.write_text(json.dumps(provenance))
+            with self.assertRaisesRegex(ValueError, "manifest changed"):
+                reproduce._check_evaluation_provenance(registry, source)
+
     def config(self):
         suites = tomllib.loads((reproduce.ROOT / "recipes/benchmarks.toml").read_text())
         return {
@@ -34,6 +52,8 @@ class ReproductionTests(unittest.TestCase):
 
     def test_runs_stages_once_and_checks_configuration_on_resume(self):
         calls = []
+        config = self.config()
+        config["evaluation"]["dataset_loader_factory"] = "reader:build"
 
         def execute(command, *, cwd, check):
             calls.append(command)
@@ -42,6 +62,16 @@ class ReproductionTests(unittest.TestCase):
             if "scripts/baseline.py" in command[1]:
                 (destination / "run_results.json").write_text(json.dumps({"ok": True}))
                 (destination / "run_samples_task.jsonl").write_text("{}\n")
+                (destination / "dataset_loader_provenance.json").write_text(
+                    json.dumps(
+                        {
+                            "factory": "reader:build",
+                            "factory_sha256": "a",
+                            "loader_fingerprint": "b",
+                            "datasets": {"repo@revision": "c"},
+                        }
+                    )
+                )
 
         def checkpoint(path):
             return "digest:" + str(path)
@@ -53,7 +83,7 @@ class ReproductionTests(unittest.TestCase):
                 patch.object(reproduce, "checkpoint_digest", side_effect=checkpoint),
                 patch.object(reproduce.subprocess, "run", side_effect=execute),
             ):
-                reproduce.run(self.config(), root, "config")
+                reproduce.run(config, root, "config")
                 count = len(calls)
                 self.assertEqual(
                     count, 2 + 2 * len(self.config()["evaluation"]["batch_sizes"])
@@ -62,14 +92,14 @@ class ReproductionTests(unittest.TestCase):
                 self.assertTrue(
                     all("--hylar-deterministic" in call for call in calls[2:])
                 )
-                reproduce.run(self.config(), root, "config")
+                reproduce.run(config, root, "config")
                 self.assertEqual(len(calls), count)
                 with self.assertRaisesRegex(ValueError, "different configuration"):
-                    reproduce.run(self.config(), root, "different")
+                    reproduce.run(config, root, "different")
                 result = next((root / "evaluation").rglob("*_results.json"))
                 result.write_text("changed")
                 with self.assertRaisesRegex(ValueError, "evaluation has changed"):
-                    reproduce.run(self.config(), root, "config")
+                    reproduce.run(config, root, "config")
 
     def test_requires_an_explicit_batch_size_for_each_suite(self):
         config = self.config()
