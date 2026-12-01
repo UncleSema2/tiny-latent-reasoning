@@ -77,6 +77,11 @@ def _arguments(config, output):
     evaluation = config["evaluation"]
     if not isinstance(evaluation.get("deterministic", True), bool):
         raise TypeError("Evaluation deterministic must be a boolean")
+    steps = evaluation.get("latent_steps", {})
+    if not isinstance(steps, dict) or set(steps) - {"sft", "rl"}:
+        raise ValueError("Evaluation latent_steps must contain only sft and rl")
+    if any(type(value) is not int or value < 1 for value in steps.values()):
+        raise ValueError("Evaluation latent steps must be positive integers")
     batches = evaluation["batch_sizes"]
     if any(not isinstance(value, int) or value < 1 for value in batches.values()):
         raise ValueError("Evaluation batch sizes must be positive integers")
@@ -243,7 +248,7 @@ def run(config, output, config_sha256):
                     "--checkpoint",
                     str(checkpoint),
                     "--hylar-steps",
-                    "32",
+                    str(config["evaluation"].get("latent_steps", {}).get(stage, 32)),
                     "--hylar-reasoning",
                     "--task",
                     task,

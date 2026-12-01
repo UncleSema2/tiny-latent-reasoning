@@ -58,6 +58,10 @@ dataset_fingerprint = "RL_AUDIT_SHA256"
 row_count = 49664
 judge_model = "gpt-5"
 
+[evaluation.latent_steps]
+sft = 16
+rl = 32
+
 [evaluation.batch_sizes]
 vstar_bench = 16
 tlr_hrbench4k_local = 16
@@ -81,6 +85,13 @@ identities across evaluation tasks and checkpoints. For encoded media that is
 not typed as an image by the dataset library, the loader can expose a
 `media_columns` mapping; those columns are removed from result documents while
 remaining available to model inference.
+The optional `latent_steps` table selects the inference budget for each stage;
+omitted entries default to 32, as in the released evaluation script. The paper
+associates the reported SFT V* score of 80.63 with 16 inference steps, while
+its released script uses 32. The paper also describes an SFT model trained
+with 16 steps in that discussion, whereas its main SFT hyperparameter table
+specifies 8. The example records the inference-budget difference but does not
+resolve the ambiguity about which SFT checkpoint produced the main score.
 The output directory
 stores configuration and source fingerprints, checkpoints and evaluation
 results. A repeated command resumes completed stages only after checking their

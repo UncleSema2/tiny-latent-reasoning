@@ -54,6 +54,7 @@ class ReproductionTests(unittest.TestCase):
         calls = []
         config = self.config()
         config["evaluation"]["dataset_loader_factory"] = "reader:build"
+        config["evaluation"]["latent_steps"] = {"sft": 16, "rl": 32}
 
         def execute(command, *, cwd, check):
             calls.append(command)
@@ -92,6 +93,12 @@ class ReproductionTests(unittest.TestCase):
                 self.assertTrue(
                     all("--hylar-deterministic" in call for call in calls[2:])
                 )
+                for call in calls[2:]:
+                    stage = Path(call[call.index("--output") + 1]).parent.name
+                    self.assertEqual(
+                        call[call.index("--hylar-steps") + 1],
+                        {"sft": "16", "rl": "32"}[stage],
+                    )
                 reproduce.run(config, root, "config")
                 self.assertEqual(len(calls), count)
                 with self.assertRaisesRegex(ValueError, "different configuration"):
@@ -106,6 +113,13 @@ class ReproductionTests(unittest.TestCase):
         config["evaluation"]["batch_sizes"].pop("mmstar")
         with self.assertRaisesRegex(ValueError, "every benchmark"):
             reproduce._arguments(config, Path("output"))
+
+    def test_rejects_invalid_stage_latent_steps(self):
+        for value in ({"sft": 0}, {"rl": True}, {"unknown": 16}, []):
+            config = self.config()
+            config["evaluation"]["latent_steps"] = value
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                reproduce._arguments(config, Path("output"))
 
     def test_interrupted_rl_uses_latest_complete_checkpoint(self):
         calls = []
