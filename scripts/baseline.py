@@ -50,12 +50,28 @@ def main():
         help="Use fixed-step decoding for a local LUT checkpoint",
     )
     parser.add_argument(
+        "--hylar-steps", type=int, help="Maximum canvas steps for HyLaR decoding"
+    )
+    parser.add_argument(
+        "--hylar-reasoning",
+        action="store_true",
+        help="Use reasoning prompts where available",
+    )
+    parser.add_argument(
+        "--hylar-deterministic",
+        action="store_true",
+        help="Use SGLang batch-invariant inference for a HyLaR checkpoint",
+    )
+    parser.add_argument(
         "--lut-core",
         action="store_true",
         help="Evaluate the four perception benchmarks with the LUT training image limits",
     )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--batch-size", type=int, default=1)
+    parser.add_argument(
+        "--task", action="append", help="Run only the specified suite task (repeatable)"
+    )
     parser.add_argument(
         "--nccl-port",
         type=int,
@@ -78,8 +94,37 @@ def main():
         parser.error("--lut-steps and --lut-core require the LUT suite")
     if args.lut_steps and args.checkpoint is None:
         parser.error("--lut-steps requires a local LUT checkpoint")
+    if args.hylar_steps is not None and (args.paper != "hylar" or args.hylar_steps < 1):
+        parser.error("--hylar-steps requires the HyLaR suite and a positive budget")
+    if args.hylar_reasoning and args.paper != "hylar":
+        parser.error("--hylar-reasoning requires the HyLaR suite")
+    if args.hylar_deterministic and not args.hylar_steps:
+        parser.error("--hylar-deterministic requires --hylar-steps")
     if args.lut_core:
         tasks = recipes[args.paper]["core_tasks"]
+    if args.task:
+        if any(task not in tasks for task in args.task):
+            parser.error("--task must name a task in the selected suite")
+        tasks = list(dict.fromkeys(args.task))
+    if args.hylar_reasoning:
+        reasoning_tasks = {
+            "vstar_bench": "tlr_vstar_reasoning",
+            "tlr_vstar_direct_attributes": "tlr_vstar_reasoning_direct_attributes",
+            "tlr_vstar_relative_position": "tlr_vstar_reasoning_relative_position",
+            "tlr_hrbench4k_local": "tlr_hrbench4k_reasoning",
+            "tlr_hrbench8k_local": "tlr_hrbench8k_reasoning",
+            "mmstar": "tlr_mmstar_reasoning",
+            "mmvp": "tlr_mmvp_reasoning",
+            "seedbench_2_plus": "tlr_seedbench_2_plus_reasoning",
+            "blink": "tlr_blink_reasoning",
+            "tlr_hallusion_image_local": "tlr_hallusion_reasoning",
+        }
+        missing = [task for task in tasks if task not in reasoning_tasks]
+        if missing:
+            parser.error(
+                f"Reasoning prompts are not available for: {', '.join(missing)}"
+            )
+        tasks = [reasoning_tasks.get(task, task) for task in tasks]
     checkpoint = args.checkpoint
     if checkpoint is None:
         from huggingface_hub import snapshot_download
@@ -92,6 +137,11 @@ def main():
         if args.lvr_steps:
             repo = "vincentleebang/LVR-7B"
             revision = "413c55c908c152f47538320615178cddcf73201a"
+        if args.hylar_steps:
+            if args.size != "7b":
+                parser.error("The released HyLaR checkpoint is available only for 7B")
+            repo = "TencentBAC/HyLaR-Qwen2.5-VL-7B"
+            revision = "f62c1428f7f4a8f68d814131688c6882a02c5ac3"
         checkpoint = Path(
             snapshot_download(
                 repo,
@@ -111,6 +161,22 @@ def main():
     run_kwargs = {}
     model_package = None
     config = json.loads((checkpoint / "config.json").read_text())
+    if "canvas_id" in config and not args.hylar_steps:
+        parser.error("Specify --hylar-steps for a HyLaR checkpoint")
+    if args.hylar_steps:
+        if not {"canvas_id", "canvas_start_id", "canvas_end_id"} <= config.keys():
+            parser.error("--hylar-steps requires a HyLaR checkpoint")
+        model_args += ",json_model_override_args=" + json.dumps(
+            {
+                "architectures": ["Qwen2_5_VLForConditionalGeneration"],
+                "hylar_steps": args.hylar_steps,
+            },
+            separators=(",", ":"),
+        )
+        model_args += ",dtype=bfloat16,disable_radix_cache=True"
+        if args.hylar_deterministic:
+            model_args += ",enable_deterministic_inference=True"
+        model_package = "methods.hylar"
     if config.get("architectures") == ["QwenWithLVR"] and not args.lvr_steps:
         parser.error("Specify --lvr-steps for an LVR checkpoint")
     if args.lvr_steps:
@@ -181,6 +247,8 @@ def main():
     ]
     if args.lvr_steps:
         command.extend(["--gen_kwargs", "max_new_tokens=512,temperature=0"])
+    if args.hylar_steps or args.hylar_reasoning:
+        command.extend(["--gen_kwargs", "max_new_tokens=1024,temperature=0"])
     if args.lut_core or args.lut_steps:
         overhead = args.lut_steps + 2 if args.lut_steps else 0
         answer_budget = 32 if args.lut_core else 512

@@ -9,5 +9,5 @@ repos:
       - id: public-source
         name: Check for private infrastructure references
         language: pygrep
-        entry: '(?i)(ml[s]pace|ml[s]j|gig[a]\.|git[l]ab|clou[d]\.ru|job[_]submitter)'
+        entry: '(?i)(ml[s]pace|ml[s]j|gig[a]|git[l]ab|clou[d]\.ru|job[_]submitter)'
         types: [text]

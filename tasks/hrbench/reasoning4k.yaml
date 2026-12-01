@@ -1,0 +1,4 @@
+include: hrbench4k.yaml
+task: tlr_hrbench4k_reasoning
+doc_to_text: !function reasoning.question
+process_results: !function reasoning.score

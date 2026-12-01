@@ -1,0 +1,6 @@
+include: relative_position.yaml
+task: tlr_vstar_reasoning_relative_position
+doc_to_text: !function reasoning.question
+process_results: !function reasoning.score
+lmms_eval_specific_kwargs:
+  default: {}

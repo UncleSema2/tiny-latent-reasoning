@@ -1,0 +1,112 @@
+import json
+import tomllib
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from methods.hylar import reproduce
+
+
+class ReproductionTests(unittest.TestCase):
+    def config(self):
+        suites = tomllib.loads((reproduce.ROOT / "recipes/benchmarks.toml").read_text())
+        return {
+            "size": "3b",
+            "gpus": 8,
+            "sft": {
+                "data": "sft-data",
+                "dataset_factory": "reader:sft",
+                "dataset_fingerprint": "a" * 64,
+            },
+            "rl": {
+                "data": "rl-data",
+                "dataset_factory": "reader:rl",
+                "dataset_fingerprint": "b" * 64,
+                "row_count": 100,
+                "judge_model": "replacement",
+                "judge_client_factory": "judge:build",
+            },
+            "evaluation": {
+                "batch_sizes": {task: 16 for task in suites["hylar"]["tasks_3b"]}
+            },
+        }
+
+    def test_runs_stages_once_and_checks_configuration_on_resume(self):
+        calls = []
+
+        def execute(command, *, cwd, check):
+            calls.append(command)
+            destination = Path(command[command.index("--output") + 1])
+            destination.mkdir(parents=True, exist_ok=True)
+            if "scripts/baseline.py" in command[1]:
+                (destination / "run_results.json").write_text(json.dumps({"ok": True}))
+                (destination / "run_samples_task.jsonl").write_text("{}\n")
+
+        def checkpoint(path):
+            return "digest:" + str(path)
+
+        with TemporaryDirectory() as output:
+            root = Path(output)
+            with (
+                patch.object(reproduce, "_source_fingerprint", return_value="source"),
+                patch.object(reproduce, "checkpoint_digest", side_effect=checkpoint),
+                patch.object(reproduce.subprocess, "run", side_effect=execute),
+            ):
+                reproduce.run(self.config(), root, "config")
+                count = len(calls)
+                self.assertEqual(
+                    count, 2 + 2 * len(self.config()["evaluation"]["batch_sizes"])
+                )
+                self.assertIn("--judge-client-factory", calls[1])
+                self.assertTrue(
+                    all("--hylar-deterministic" in call for call in calls[2:])
+                )
+                reproduce.run(self.config(), root, "config")
+                self.assertEqual(len(calls), count)
+                with self.assertRaisesRegex(ValueError, "different configuration"):
+                    reproduce.run(self.config(), root, "different")
+                result = next((root / "evaluation").rglob("*_results.json"))
+                result.write_text("changed")
+                with self.assertRaisesRegex(ValueError, "evaluation has changed"):
+                    reproduce.run(self.config(), root, "config")
+
+    def test_requires_an_explicit_batch_size_for_each_suite(self):
+        config = self.config()
+        config["evaluation"]["batch_sizes"].pop("mmstar")
+        with self.assertRaisesRegex(ValueError, "every benchmark"):
+            reproduce._arguments(config, Path("output"))
+
+    def test_interrupted_rl_uses_latest_complete_checkpoint(self):
+        calls = []
+
+        def execute(command, *, cwd, check):
+            calls.append(command)
+            destination = Path(command[command.index("--output") + 1])
+            destination.mkdir(parents=True, exist_ok=True)
+            if "scripts/baseline.py" in command[1]:
+                (destination / "run_results.json").write_text("{}")
+                (destination / "run_samples_task.jsonl").write_text("{}\n")
+
+        with TemporaryDirectory() as output:
+            root = Path(output)
+            (root / "sft").mkdir()
+            reproduce._marker(root / "sft.done.json", {"sha256": "digest"})
+            for name in ("checkpoint-2", "checkpoint-10", "checkpoint-11.partial"):
+                directory = root / "rl" / name
+                directory.mkdir(parents=True)
+                (directory / "training.json").write_text("{}")
+            with (
+                patch.object(reproduce, "_source_fingerprint", return_value="source"),
+                patch.object(reproduce, "checkpoint_digest", return_value="digest"),
+                patch.object(reproduce.subprocess, "run", side_effect=execute),
+            ):
+                reproduce.run(self.config(), root, "config")
+            self.assertIn("--resume", calls[0])
+            self.assertEqual(
+                Path(calls[0][calls[0].index("--resume") + 1]).name, "checkpoint-10"
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

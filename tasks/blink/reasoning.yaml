@@ -1,0 +1,10 @@
+group: tlr_blink_reasoning
+task:
+  - blink_groups
+aggregate_metric_list:
+  - metric: blink_acc
+doc_to_text: !function reasoning.question
+doc_to_messages: !function reasoning.messages
+process_results: !function reasoning.score
+lmms_eval_specific_kwargs:
+  default: {}

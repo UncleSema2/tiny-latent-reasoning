@@ -1,30 +1,30 @@
 ["lmms-lab-encoder/vstar-bench"]
 revision = "b44023b4dca749ed8a76b85eb576627d05a1c174"
-tasks = ["vstar_bench", "tlr_vstar_direct_attributes", "tlr_vstar_relative_position"]
+tasks = ["vstar_bench", "tlr_vstar_direct_attributes", "tlr_vstar_relative_position", "tlr_vstar_reasoning", "tlr_vstar_reasoning_direct_attributes", "tlr_vstar_reasoning_relative_position"]
 
 ["BLINK-Benchmark/BLINK"]
 revision = "a3666eb249237ba3d5eca8db21176cc47967e040"
-tasks = ["blink", "blink_counting", "blink_iq_test", "blink_jigsaw", "blink_relative_reflectance", "blink_spatial_relation"]
+tasks = ["blink", "tlr_blink_reasoning", "blink_counting", "blink_iq_test", "blink_jigsaw", "blink_relative_reflectance", "blink_spatial_relation"]
 
 ["lmms-lab-eval/MMVP"]
 revision = "09a45a5d2dcbf69a1e4c16100462bdbc16c48327"
-tasks = ["mmvp"]
+tasks = ["mmvp", "tlr_mmvp_reasoning"]
 
 ["DreamMr/HR-Bench"]
 revision = "83b9013d6293b85dc507e87199ca52517536939c"
-tasks = ["tlr_hrbench4k_local", "tlr_hrbench8k_local"]
+tasks = ["tlr_hrbench4k_local", "tlr_hrbench8k_local", "tlr_hrbench4k_reasoning", "tlr_hrbench8k_reasoning"]
 
 ["Lin-Chen/MMStar"]
 revision = "bc98d668301da7b14f648724866e57302778ab27"
-tasks = ["mmstar"]
+tasks = ["mmstar", "tlr_mmstar_reasoning"]
 
 ["doolayer/SEED-Bench-2-Plus"]
 revision = "6bb3b4aa945669d3dc69dbb87fb244835ec979ff"
-tasks = ["seedbench_2_plus"]
+tasks = ["seedbench_2_plus", "tlr_seedbench_2_plus_reasoning"]
 
 ["lmms-lab-encoder/HallusionBench"]
 revision = "cd417161857aefb23d878d42cf1bb53aa9dd646f"
-tasks = ["tlr_hallusion_image_local"]
+tasks = ["tlr_hallusion_image_local", "tlr_hallusion_reasoning"]
 
 ["yifanzhang114/MME-RealWorld-lite-lmms-eval"]
 revision = "f6b0dc81ba4d3c39bd9b4e544578198d365ac084"

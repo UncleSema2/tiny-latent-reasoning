@@ -1,0 +1,16 @@
+include: hallusion_local.yaml
+task: tlr_hallusion_reasoning
+doc_to_text: !function reasoning.question
+process_results: !function reasoning.score
+metric_list:
+  - metric: aAcc
+    aggregation: !function reasoning.answer_accuracy
+    higher_is_better: true
+  - metric: qAcc
+    aggregation: !function reasoning.question_accuracy
+    higher_is_better: true
+  - metric: fAcc
+    aggregation: !function reasoning.figure_accuracy
+    higher_is_better: true
+lmms_eval_specific_kwargs:
+  default: {}
