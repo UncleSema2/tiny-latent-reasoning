@@ -28,6 +28,14 @@ class QwenWithCanvas(Qwen2_5_VLForConditionalGeneration):
         )
         canvas_mask = input_ids == self.config.canvas_id
         embeddings = self.get_input_embeddings()(input_ids)
+        any_canvas = canvas_pixel_values is not None
+        if (
+            torch.distributed.is_initialized()
+            and torch.distributed.get_world_size() > 1
+        ):
+            present = torch.tensor(int(any_canvas), device=embeddings.device)
+            torch.distributed.all_reduce(present, op=torch.distributed.ReduceOp.MAX)
+            any_canvas = bool(present.item())
         if canvas_pixel_values is not None:
             with torch.no_grad():
                 patches = self.canvas_vision(canvas_pixel_values).last_hidden_state
@@ -37,6 +45,14 @@ class QwenWithCanvas(Qwen2_5_VLForConditionalGeneration):
             embeddings[canvas_mask] = canvas.to(embeddings.dtype)
         elif canvas_mask.any():
             raise ValueError("Canvas tokens require intermediate images")
+        elif any_canvas:
+            # Every rank must traverse the compressor in the same backward
+            # order, even when its example has no intermediate image.
+            patches = embeddings.new_zeros(
+                (1, 1, self.canvas_compressor.queries.shape[-1])
+            )
+            anchor = self.canvas_compressor(patches).sum() * 0
+            embeddings = embeddings + anchor.to(embeddings.dtype)
 
         hidden = self.model(
             input_ids=input_ids,
