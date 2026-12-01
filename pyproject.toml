@@ -7,7 +7,8 @@ dependencies = []
 [project.optional-dependencies]
 # The pinned harness imports filelock._api, which changed in filelock 4.
 eval = ["lmms-eval", "sglang", "filelock>=3.29.4,<4"]
-train = ["filelock", "huggingface-hub", "accelerate", "torchvision", "transformers", "torch", "pillow"]
+train = ["filelock", "huggingface-hub", "accelerate", "torchvision", "transformers", "torch", "pillow", "datasets"]
+rl = ["mathruler==0.1.0", "openai==2.8.0", "pylatexenc==2.10", "sympy", "tqdm"]
 
 [tool.uv.sources]
 lmms-eval = { path = "vendor/lmms-eval" }
